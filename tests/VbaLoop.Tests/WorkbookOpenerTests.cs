@@ -58,6 +58,16 @@ public class WorkbookOpenerTests
     }
 
     [Fact]
+    public void CrashPrompt_MatchesByAccessKey_WhenOfficeButtonIdsAreNotMessageBoxIds()
+    {
+        // 이슈 #10: 텍스트는 일치, 버튼 ID가 6/7이 아니어서 "아니요"가 눌렸다
+        Assert.True(WorkbookOpener.IsCrashReopenPrompt(
+            new[] { new ButtonInfo("예(&Y)", 1001, true), new ButtonInfo("아니요(&N)", 1002, true) }, CrashPrompt, File));
+        Assert.False(WorkbookOpener.IsCrashReopenPrompt(
+            new[] { new ButtonInfo("확인", 1001, true), new ButtonInfo("아니요(&N)", 1002, true) }, CrashPrompt, File));
+    }
+
+    [Fact]
     public void OtherYesNoPrompt_ForSameFile_IsNotAccepted()
     {
         // 같은 예/아니요 구조의 복구 프롬프트 — 알림 ID가 다르면 "예"를 누르지 않는다

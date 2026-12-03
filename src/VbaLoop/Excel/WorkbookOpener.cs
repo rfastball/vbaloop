@@ -62,7 +62,7 @@ public static class WorkbookOpener
                     string info = ModalHunter.CollectInfo(dlg.Hwnd);
                     if (accepted == null && IsCrashReopenPrompt(buttons.Select(b => b.Info).ToList(), info, fileName))
                     {
-                        var yes = buttons.First(b => b.Info.CtrlId == IDYES);
+                        var yes = buttons.First(b => IsYes(b.Info));
                         _ = NativeMethods.SendMessageTimeoutW(yes.Hwnd, NativeMethods.BM_CLICK, IntPtr.Zero,
                             IntPtr.Zero, NativeMethods.SMTO_ABORTIFHUNG | NativeMethods.SMTO_NORMAL, 2000, out _);
                         accepted = info;
@@ -70,7 +70,10 @@ public static class WorkbookOpener
                     else
                     {
                         var r = ModalHunter.Dismiss(dlg);
-                        others.Add($"{r?.Dismissal}: {info}");
+                        // 버튼 구조를 남겨 판정이 왜 빗나갔는지 로그만으로 알 수 있게 한다
+                        string shape = string.Join(", ", buttons.Select(b =>
+                            $"{b.Info.Text}#{b.Info.CtrlId}{(b.Info.Visible ? "" : " hidden")}{(b.Info.Enabled ? "" : " disabled")}"));
+                        others.Add($"{r?.Dismissal}: {info} [buttons: {shape}]");
                     }
                     ModalHunter.WaitUntilGone(dlg.Hwnd, 1500);
                 }
@@ -115,20 +118,23 @@ public static class WorkbookOpener
     }
 
     /// <summary>
-    /// 재열기 확인 프롬프트 판정(순수 로직). 예(IDYES)·아니요(IDNO)만 있고, 숨은 알림 ID
+    /// 재열기 확인 프롬프트 판정(순수 로직). 예·아니요 두 버튼만 있고, 숨은 알림 ID
     /// <see cref="CrashReopenAlertId"/> 텍스트와 대상 파일명을 함께 담은 다이얼로그만 해당 —
     /// 본문 문구는 지역화되므로 쓰지 않는다. info는 <see cref="ModalHunter.CollectInfo"/> 형식.
     /// </summary>
     public static bool IsCrashReopenPrompt(IReadOnlyList<ModalHunter.ButtonInfo> buttons, string info, string fileName)
     {
         var usable = buttons.Where(b => b.Enabled && b.Visible && b.CtrlId != ModalHunter.IDHELP).ToList();
-        if (usable.Count != 2
-            || !usable.Any(b => b.CtrlId == IDYES)
-            || !usable.Any(b => b.CtrlId == ModalHunter.IDNO))
+        if (usable.Count != 2 || !usable.Any(IsYes) || !usable.Any(IsNo))
             return false;
         bool hasAlertId = info.Split(" | ").Any(t => t.Trim() == CrashReopenAlertId);
         return hasAlertId && info.Contains(fileName, StringComparison.OrdinalIgnoreCase);
     }
+
+    // Office 자체 알림 #32770의 버튼 ID는 MessageBox 관례(IDYES/IDNO)를 따른다는 보장이 없다(이슈 #10:
+    // 텍스트는 일치하는데 ID 판정에서 빠져 "아니요"가 눌렸다). 액세스 키 Y/N을 같은 무게의 신호로 쓴다.
+    public static bool IsYes(ModalHunter.ButtonInfo b) => b.CtrlId == IDYES || ModalHunter.AccessKey(b.Text) == 'Y';
+    public static bool IsNo(ModalHunter.ButtonInfo b) => b.CtrlId == ModalHunter.IDNO || ModalHunter.AccessKey(b.Text) == 'N';
 
     /// <summary>Open 도중 Excel 프로세스가 사라짐(RPC 단절) — 크래시. 내부 오류가 아니라 환경 오류다.</summary>
     private static CliError DiedWhileOpening(string path, int pid, COMException ex, ToolLog log)
