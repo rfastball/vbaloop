@@ -52,6 +52,7 @@ public class PushRecoveryTests
     [Theory]
     [InlineData(TouchKind.FormReimported, "frmMain(form re-Import)")]
     [InlineData(TouchKind.ComponentPruned, "frmMain(prune delete)")]
+    [InlineData(TouchKind.ModuleRecreated, "frmMain(recreated (Declare))")]
     public void UnrestorableTouch_PoisonsWithoutAttemptingRestore(TouchKind kind, string label)
     {
         var touches = new[] { T("modA", TouchKind.CodeReplaced), T("frmMain", kind) };

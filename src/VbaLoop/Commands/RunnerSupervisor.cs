@@ -144,6 +144,8 @@ internal static class RunnerSupervisor
         var stderrTask = proc.StandardError.ReadToEndAsync();
 
         string? cancelReason = null, abortReason = null, abortKind = null;
+        // 루프 안의 안내는 펌프로만 쓴다 - stderr 읽기가 멈추면 직접 쓰기가 deadline 검사까지 멈춘다(이슈 #8)
+        var notices = new StderrPump(Console.Error.WriteLine);
         try
         {
             var sw = Stopwatch.StartNew();
@@ -167,7 +169,7 @@ internal static class RunnerSupervisor
                     cancelAt = now;
                     RunCancel.Request(cancelFlag);
                     log.Write("warn", "run_cancel_requested", new { command = commandName, runId, reason = cancelReason });
-                    Console.Error.WriteLine($"vbaloop: {cancelReason} - asking the macro to stop at its next LogShim call "
+                    notices.Post($"vbaloop: {cancelReason} - asking the macro to stop at its next LogShim call "
                         + $"(waiting up to {RunnerMain.CancelGraceMs / 1000}s" + (presses > 0 ? ", Ctrl+C again forces it)" : ")"));
                 }
                 if (abortReason == null && cancelAt >= 0)
@@ -205,13 +207,14 @@ internal static class RunnerSupervisor
                 {
                     nextProgress += ProgressIntervalMs;
                     var (records, sinceLast) = progress.Read();
-                    Console.Error.WriteLine(RunProgress.Line(commandName, commandName == "test" ? "Test_*" : TargetOf(extraRunnerArgs),
+                    notices.Post(RunProgress.Line(commandName, commandName == "test" ? "Test_*" : TargetOf(extraRunnerArgs),
                         sw.Elapsed, records, sinceLast));
                 }
             }
         }
         finally
         {
+            notices.Dispose();
             Console.CancelKeyPress -= onCtrlC;
         }
 

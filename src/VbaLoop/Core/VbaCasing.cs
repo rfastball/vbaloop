@@ -11,6 +11,16 @@ namespace VbaLoop.Core;
 /// </summary>
 public static class VbaCasing
 {
+    /// <summary>줄 수가 같고 모든 줄이 같거나 식별자 케이싱만 다르면 true. 끝 빈 줄 정리는 호출자 몫.</summary>
+    public static bool BodyEquivalent(IReadOnlyList<string> a, IReadOnlyList<string> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+            if (!string.Equals(a[i], b[i], StringComparison.Ordinal) && !LineEquivalent(a[i], b[i]))
+                return false;
+        return true;
+    }
+
     /// <summary>
     /// 두 물리 라인이 오직 식별자 토큰의 케이싱만 다르면 true. 주석부는 Ordinal 동일(유무·선행 공백
     /// 포함), 코드부의 토큰 사이 gap(연산자·공백·문자열 리터럴·<c>.</c>·숫자)은 Ordinal 동일,

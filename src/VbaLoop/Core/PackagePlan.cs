@@ -127,7 +127,7 @@ public static class PackagePlan
                 case StepAction.Replace or StepAction.Inject or StepAction.ReimportForm:
                     var wbLines = SplitBody(byName[s.Target].Body);
                     bool form = s.Action == StepAction.ReimportForm;
-                    if (!BodyEquivalent(Normalize(wbLines, form), Normalize(s.Body, form)))
+                    if (!VbaCasing.BodyEquivalent(Normalize(wbLines, form), Normalize(s.Body, form)))
                         diffs.Add(s.Target);
                     break;
             }
@@ -146,14 +146,5 @@ public static class PackagePlan
         int lead = 0;
         while (lead < t.Length && t[lead].Trim().Length == 0) lead++;
         return CanonicalText.StripMemberAttributes(t.Skip(lead).ToArray());
-    }
-
-    private static bool BodyEquivalent(IReadOnlyList<string> a, IReadOnlyList<string> b)
-    {
-        if (a.Count != b.Count) return false;
-        for (int i = 0; i < a.Count; i++)
-            if (!string.Equals(a[i], b[i], StringComparison.Ordinal) && !VbaCasing.LineEquivalent(a[i], b[i]))
-                return false;
-        return true;
     }
 }

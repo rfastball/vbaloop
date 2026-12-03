@@ -356,8 +356,26 @@ public static class PackageApplyCommand
             switch (s.Action)
             {
                 case PackagePlan.StepAction.Replace or PackagePlan.StepAction.Inject:
-                    VbaProjectOps.ReplaceCode(byName[s.Target].Comp.CodeModule, s.Body);
+                {
+                    // push와 같은 규칙(이슈 #9): 같은 모듈은 건드리지 않고, Declare 표준 모듈은 다시 만든다
+                    var ci = byName[s.Target];
+                    string cur = VbaProjectOps.ReadModuleBody(ci.Comp.CodeModule);
+                    IReadOnlyList<string> curLines = cur.Length > 0 ? CanonicalText.SplitLines(cur) : Array.Empty<string>();
+                    if (VbaCasing.BodyEquivalent(CanonicalText.TrimTrailingEmpty(curLines), CanonicalText.TrimTrailingEmpty(s.Body)))
+                        break;
+                    if (ci.Type == VbaProjectOps.TypeStdModule
+                        && (DeclareModule.HasDeclare(curLines) || DeclareModule.HasDeclare(s.Body)))
+                    {
+                        VbaProjectOps.VerifiedRemove(proj, ci.Comp, s.Target);
+                        removed.Add(s.Target);
+                        VbaProjectOps.AddStdModule(proj, s.Target, s.Body);
+                        added.Add(s.Target);
+                        log.Write("info", "module_recreated", new { module = s.Target });
+                        break;
+                    }
+                    VbaProjectOps.ReplaceCode(ci.Comp.CodeModule, s.Body);
                     break;
+                }
                 case PackagePlan.StepAction.Add:
                     int type = s.Module!.Kind == PackageModuleKind.Std ? VbaProjectOps.TypeStdModule : VbaProjectOps.TypeClassModule;
                     dynamic comp = ComRetry.Invoke(() => proj.VBComponents.Add(type));
