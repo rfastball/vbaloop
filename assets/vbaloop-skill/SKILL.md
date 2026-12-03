@@ -188,8 +188,11 @@ keyboard behavior; do not choose layout merely because it is easy to generate.
 - Workbook module not in src: if the deletion is intended, `--prune`; otherwise pull it back first
 - Document modules (ThisWorkbook/Sheet*) can only be replaced in place - they cannot be created
 - Suspect the workbook and src have diverged (fixed it but same error repeats, push keeps returning `cached:true`):
-  `vbaloop push --force --json` bypasses the fingerprint cache and reinjects everything
+  `vbaloop push --force --json` bypasses the fingerprint cache and reinjects every module that differs from src
   (no need to delete `_dbg\sync.json` by hand). To see what is really there, `vbaloop diff --json`
+- push leaves modules whose code already matches untouched (`action: "skipped"`, reason `unchanged`), and recreates
+  standard modules that contain `Declare` statements instead of replacing them in place (reason `recreated ...`).
+  Both are normal
 
 ### push compile gate
 
@@ -202,6 +205,9 @@ keyboard behavior; do not choose layout merely because it is easy to generate.
   If `location` is null (could not read), start with the modules you just changed. Also check `references\vba-pitfalls.md`
 - If you are blocked by a pre-existing compile error unrelated to your change (legacy workbook), **after the user confirms** use `push --skip-compile`;
   to turn it off permanently the user sets `[push] compile = false` - do not turn the gate off yourself to get around it
+- "Out of memory" at a `Declare` line of a module you did not change: VBE piled up per-`Declare` records from many
+  earlier in-place injections (older vbaloop or other tools). `vbaloop push --force --json` recreates standard modules with
+  `Declare` statements and clears it. In a class or document module, ask the user before moving the `Declare`s
 - `result: "check_failed"` (could not verify) is an environment problem - `doctor --json`, then retry
 - In an attached user Excel (session attach) the gate is skipped (`result: "skipped"` + reason, plus a warning line and hint).
   There, compile errors show up in the first run/test fail detail (modal text) - treat that as a push problem: fix src, push again

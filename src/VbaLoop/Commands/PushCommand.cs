@@ -58,6 +58,9 @@ public static class PushCommand
 
         public void Pruning(string name)
             => Touches.Add(new PushRecovery.Touch(name, PushRecovery.TouchKind.ComponentPruned));
+
+        public void ModuleRecreating(string name)
+            => Touches.Add(new PushRecovery.Touch(name, PushRecovery.TouchKind.ModuleRecreated));
     }
 
     public static Outcome Run(CliArgs opts)
@@ -192,7 +195,7 @@ public static class PushCommand
             {
                 var r = sm.Ext == ".frm"
                     ? PushForm(sm, proj, byName, codePage, expectedAdded, expectedRemoved, log, sync, opts.ForceFormImport, journal)
-                    : PushCode(sm, proj, byName, expectedAdded, log, journal);
+                    : PushCode(sm, proj, byName, expectedAdded, expectedRemoved, opts.Force, log, journal);
                 results.Add(r);
             }
             catch (Exception e)
@@ -601,13 +604,38 @@ public static class PushCommand
     private static ModuleResult PushCode(
         SrcModule sm, dynamic proj,
         Dictionary<string, VbaProjectOps.ComponentInfo> byName,
-        List<string> expectedAdded, ToolLog log, Journal journal)
+        List<string> expectedAdded, List<string> expectedRemoved, bool force, ToolLog log, Journal journal)
     {
         if (byName.TryGetValue(sm.Name, out var ci))
         {
             if (ci.Type == VbaProjectOps.TypeMsForm)
                 throw new CliError($"{sm.Name}: workbook component is a form but src is {sm.Ext} — type mismatch");
-            journal.CodeReplacing(sm.Name, VbaProjectOps.ReadModuleBody(ci.Comp.CodeModule));
+            string current = VbaProjectOps.ReadModuleBody(ci.Comp.CodeModule);
+            IReadOnlyList<string> currentLines = current.Length > 0 ? CanonicalText.SplitLines(current) : Array.Empty<string>();
+            // 다시 넣을 때마다 VBE가 Declare 기록을 쌓으므로(이슈 #9) 같은 모듈은 건드리지 않고, Declare 표준 모듈은 다시 만든다.
+            // --force는 Declare 표준 모듈을 내용이 같아도 다시 만든다 — 이미 한도에 가까운 워크북을 되살리는 수단.
+            bool recreate = ci.Type == VbaProjectOps.TypeStdModule
+                && (DeclareModule.HasDeclare(currentLines) || DeclareModule.HasDeclare(sm.Body));
+            if (!(recreate && force) && VbaCasing.BodyEquivalent(
+                    CanonicalText.TrimTrailingEmpty(currentLines), CanonicalText.TrimTrailingEmpty(sm.Body)))
+            {
+                log.Write("info", "module_unchanged", new { module = sm.Name });
+                return new ModuleResult { Name = sm.Name, Action = "skipped", Reason = "unchanged" };
+            }
+            if (recreate)
+            {
+                journal.ModuleRecreating(sm.Name);
+                VerifiedRemove(proj, ci, log);
+                expectedRemoved.Add(sm.Name);
+                AddCodeComponent(sm, proj, VbaProjectOps.TypeStdModule, expectedAdded, journal: null);
+                log.Write("info", "module_recreated", new { module = sm.Name });
+                return new ModuleResult
+                {
+                    Name = sm.Name, Action = "replaced", BodyLineCount = sm.Body.Count,
+                    Reason = "recreated - modules with Declare statements are not replaced in place",
+                };
+            }
+            journal.CodeReplacing(sm.Name, current);
             ReplaceModuleCode(ci.Comp.CodeModule, sm.Body);
             log.Write("info", "module_replaced", new { module = sm.Name });
             return new ModuleResult { Name = sm.Name, Action = "replaced", BodyLineCount = sm.Body.Count };
@@ -626,16 +654,22 @@ public static class PushCommand
         }
 
         int addType = sm.Ext == ".bas" ? VbaProjectOps.TypeStdModule : VbaProjectOps.TypeClassModule;
-        dynamic newComp = ComRetry.Invoke(() => proj.VBComponents.Add(addType));
-        journal.ComponentAdded(sm.Name, newComp); // 이름 지정 전에 기록 — 실패해도 Module1 잔재를 회수
+        AddCodeComponent(sm, proj, addType, expectedAdded, journal);
+        log.Write("info", "module_added", new { module = sm.Name });
+        return new ModuleResult { Name = sm.Name, Action = "added", BodyLineCount = sm.Body.Count };
+    }
+
+    /// <param name="journal">신규면 ComponentAdded로 기록(원복 = 제거). 재생성은 null — 호출자가 이미 ModuleRecreated로 기록했다.</param>
+    private static void AddCodeComponent(SrcModule sm, dynamic proj, int type, List<string> expectedAdded, Journal? journal)
+    {
+        dynamic newComp = ComRetry.Invoke(() => proj.VBComponents.Add(type));
+        journal?.ComponentAdded(sm.Name, newComp); // 이름 지정 전에 기록 — 실패해도 Module1 잔재를 회수
         ComRetry.Invoke(() => { newComp.Name = sm.Name; });
         string actualName = Convert.ToString(newComp.Name) ?? "";
         if (!actualName.Equals(sm.Name, StringComparison.OrdinalIgnoreCase))
             throw new CliError($"{sm.Name}: failed to name the new module (actual: {actualName})");
         expectedAdded.Add(sm.Name);
         ReplaceModuleCode(newComp.CodeModule, sm.Body);
-        log.Write("info", "module_added", new { module = sm.Name });
-        return new ModuleResult { Name = sm.Name, Action = "added", BodyLineCount = sm.Body.Count };
     }
 
     /// <summary>

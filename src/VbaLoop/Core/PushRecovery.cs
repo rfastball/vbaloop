@@ -23,6 +23,8 @@ public static class PushRecovery
         FormReimported,
         /// <summary>--prune 삭제 — 되돌릴 수 없다.</summary>
         ComponentPruned,
+        /// <summary>Declare 표준 모듈 Remove → 새로 생성(DeclareModule) — 스냅샷 재주입으로 되돌릴 대상이 없어 poison(디스크 정본은 push 이전 상태).</summary>
+        ModuleRecreated,
     }
 
     public sealed record Touch(string Module, TouchKind Kind);
@@ -147,6 +149,7 @@ public static class PushRecovery
         TouchKind.ComponentAdded => "newly created",
         TouchKind.FormReimported => "form re-Import",
         TouchKind.ComponentPruned => "prune delete",
+        TouchKind.ModuleRecreated => "recreated (Declare)",
         _ => k.ToString(),
     };
 }

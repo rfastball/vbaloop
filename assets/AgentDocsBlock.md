@@ -43,7 +43,7 @@ Write project-specific content outside this managed block (init overwrites the i
   After a failed push the canonical workbook on disk is always in its pre-push state.
   On a compile error (payload.compile.result = compile_error), fix it and push again.
   Exception: if the error is pre-existing and unrelated to this change, ask the user; only after they confirm, push --skip-compile.
-  If you fixed something but the same error repeats and push keeps returning cached:true, push --force bypasses the fingerprint cache.
+  If you fixed something but the same error repeats and push keeps returning cached:true, push --force bypasses the fingerprint cache (and recreates standard modules that contain Declare statements).
   To revert the workbook file itself, vbaloop rollback --latest (list: rollback --list;
   exit 3 while a persistent session is alive - session stop first)
 - In ephemeral mode test/run open the canonical workbook read-only - sheets changed by tests are not saved
