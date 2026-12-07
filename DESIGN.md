@@ -581,6 +581,8 @@ Modules=modMain.bas,Sheet1.cls,ThisWorkbook.cls,frmInput.frm
      - 시트 모듈은 CodeName으로 맞춘다. 패키지에 있는데 워크북에 없으면 주입 전에 거부한다(만들 수 없다).
      - 워크북에만 있는 시트 모듈은 코드가 있어도 건드리지 않고 경고한다. 현장에서 추가한 시트는 데이터
        영역이다. 그 코드가 새 코드와 맞지 않으면 컴파일 게이트가 잡는다.
+     - 코드 없는 시트 모듈(빈 줄·주석·`Option` 문뿐)은 어느 한쪽에만 있으면 거부도 경고도 없이 뺀다.
+       현장에서 빈 시트를 지우거나 추가해도 적용이 막히지 않게 하기 위해서다.
   6. 컴파일 게이트(항상).
   7. 문서 속성 갱신: `vbaloop_Target`, `vbaloop_BuildVersion`/`_BuildRev`/`_BuiltAt`, `vbaloop_PackageSha256`,
      `vbaloop_AppliedAt`.

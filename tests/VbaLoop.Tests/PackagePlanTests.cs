@@ -24,7 +24,7 @@ public class PackagePlanTests
     {
         Wb("현재_통합_문서", VbaComponentKind.Document, "Option Explicit", isWorkbook: true),
         Wb("Sheet1", VbaComponentKind.Document, "Option Explicit"),
-        Wb("Sheet9", VbaComponentKind.Document, "' 현장에서 추가"),
+        Wb("Sheet9", VbaComponentKind.Document, "' 현장에서 추가\r\nSub B()\r\nEnd Sub"),
         Wb("modMain", VbaComponentKind.StdModule, "Option Explicit\r\nSub A()\r\nEnd Sub"),
         Wb("modOld", VbaComponentKind.StdModule, "Option Explicit"),
         Wb("frmInput", VbaComponentKind.MsForm, "Option Explicit"),
@@ -59,8 +59,18 @@ public class PackagePlanTests
     [Fact]
     public void Build_MissingSheet_IsError()
     {
-        var r = Build(Korean, Package.Append(Mod("Sheet2", ".cls", PackageModuleKind.Document)).ToArray());
+        var r = Build(Korean, Package.Append(Mod("Sheet2", ".cls", PackageModuleKind.Document, "Sub B()", "End Sub")).ToArray());
         Assert.Contains(r.Errors, e => e.Contains("Sheet2") && e.Contains("cannot be created"));
+    }
+
+    [Fact]
+    public void Build_CodeFreeSheets_Ignored()
+    {
+        // 현장에서 지운 빈 시트(패키지에만)와 새로 추가한 빈 시트(워크북에만)는 적용을 막지도, 경고하지도 않는다
+        var wb = Korean.Append(Wb("Sheet5", VbaComponentKind.Document, "Option Explicit\r\n")).ToArray();
+        var r = Build(wb, Package.Append(Mod("Sheet2", ".cls", PackageModuleKind.Document, "Option Explicit", "' note", "")).ToArray());
+        Assert.Empty(r.Errors);
+        Assert.DoesNotContain(r.Steps, s => s.Target is "Sheet2" or "Sheet5");
     }
 
     [Fact]
