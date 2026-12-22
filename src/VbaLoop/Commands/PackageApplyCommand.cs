@@ -145,9 +145,14 @@ public static class PackageApplyCommand
         dynamic proj = SessionService.GetVbProject(wb);
         List<PackagePlan.WorkbookComponent> comps = ReadComponents(proj, Convert.ToString(wb.CodeName) ?? "");
         var plan = PackagePlan.Build(comps, pkg.Modules);
+        // 리본(§15): 넣을 수 없는 파일(암호·문서보안)이면 코드를 건드리기 전에 여기서 멈춘다. 패키지에 없으면 워크북 것을 그대로 둔다
+        string? oldRibbon = pkg.Ribbon == null ? null : RibbonPart.Read(openedPath);
+        string? ribbonAction = pkg.Ribbon == null ? null
+            : oldRibbon == null ? "add" : RibbonPart.Same(oldRibbon, pkg.Ribbon) ? "same" : "replace";
         IReadOnlyList<string>? diffs = null;
         var verdict = PackageVerdict.Decide(stamp, pkg.Meta, pkg.Sha256, opts.Adopt, opts.AllowDowngrade,
-            () => (diffs = PackagePlan.CodeDifferences(plan, comps)).Count == 0);
+            () => (diffs = PackagePlan.CodeDifferences(plan, comps)
+                .Concat(ribbonAction is "add" or "replace" ? new[] { "(ribbon)" } : Array.Empty<string>()).ToList()).Count == 0);
         record.Decision = verdict.Decision.ToString();
         log.Write("info", "package_verdict", new { decision = verdict.Decision.ToString(), verdict.Reason, from = stamp.Version, to = pkg.Meta.Version });
 
@@ -160,7 +165,7 @@ public static class PackageApplyCommand
             workbook = wbPath, package = pkgPath, target = pkg.Meta.Target,
             version = pkg.Meta.Version, previousVersion = stamp.Version, sha256 = pkg.Sha256,
             decision = DecisionLabel(verdict.Decision), reason = verdict.Reason, adopting = verdict.Adopting,
-            changedModules = diffs, plan = steps, planErrors = plan.Errors,
+            changedModules = diffs, plan = steps, ribbon = ribbonAction, planErrors = plan.Errors,
             backup, backupFolder = storeDir, applyLog = Path.Combine(storeDir, PackageApplyStore.ApplyLogFileName),
             compile, saved, warnings,
             outputWorkbook = ui?.OutputWorkbook, copyMode = ui != null,
@@ -200,6 +205,7 @@ public static class PackageApplyCommand
         }
         foreach (var s in plan.Steps.Where(s => s.Action != PackagePlan.StepAction.Replace && s.Action != PackagePlan.StepAction.Inject))
             o.HumanLines.Add($"  {StepLabel(s.Action)}: {s.Target}");
+        if (ribbonAction != null) o.HumanLines.Add($"  ribbon: {ribbonAction}");
         foreach (var w in warnings) o.HumanLines.Add($"  warning: {w}");
 
         // 3. 계획만
@@ -327,6 +333,22 @@ public static class PackageApplyCommand
         ui?.Diagnostics?.Write("close_enter");
         ComRetry.Invoke(() => { wb.Close(false); });
         ui?.Diagnostics?.Write("close_returned");
+        // 9. 리본 — 열린 파일에는 쓸 수 없어 저장하고 닫은 뒤 넣는다. 실패해도 같은 패키지를 다시 적용하면
+        //    리본 차이가 "재적용" 판정으로 이어져 마저 들어간다
+        if (ribbonAction is "add" or "replace")
+        {
+            try { RibbonPart.Write(savePath, pkg.Ribbon!); }
+            catch (CliError e)
+            {
+                ui?.Diagnostics?.Error("ribbon_error", e);
+                o.ErrorCode = "ribbon_failed";
+                o.Payload = Payload(slot.Id, compilePayload, true);
+                o.Fail($"the code was saved but the ribbon was not applied: {e.Message}",
+                    "Close other programs using the workbook, then apply the same package again", environment: e.Environment);
+                return o;
+            }
+            ui?.Diagnostics?.Write("ribbon_written");
+        }
         if (ui != null)
         {
             string outputHash = GuiWorkbookCopy.VerifyOutput(savePath);
@@ -340,7 +362,8 @@ public static class PackageApplyCommand
         record.ToVersion = pkg.Meta.Version;
         log.Write("info", "package_applied", new { workbook = wbPath, version = pkg.Meta.Version, backup = slot.Id });
         o.Payload = Payload(slot.Id, compilePayload, true);
-        o.HumanLines.Add($"push --package done (saved): {DecisionLabel(verdict.Decision)} {pkg.Meta.Version}, compile {compile.Label}");
+        o.HumanLines.Add($"push --package done (saved): {DecisionLabel(verdict.Decision)} {pkg.Meta.Version}, compile {compile.Label}"
+                         + (ribbonAction != null ? $", ribbon {ribbonAction}" : ""));
         o.HumanLines.Add($"  restore by copying {slot.CopyPath} back over the workbook");
         return o;
     }

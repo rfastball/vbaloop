@@ -207,12 +207,12 @@ End Sub
 | `push --package <txt> --workbook <파일> [--plan] [--adopt] [--allow-downgrade]` | 텍스트 패키지로 업무 워크북의 코드만 교체(프로젝트 불필요) |
 | `form build --spec <json> --code <vba> [--force]` | JSON 디자인과 VBA 코드로 src에 frm/frx 생성. 이후 `push`로 적용 |
 | `pull [--force]` | 워크북 코드를 src로 가져오기 |
-| `diff [--module <이름>]` | 워크북과 src 비교(아무것도 바꾸지 않음) |
+| `diff [--module <이름>]` | 워크북과 src, 리본 비교(아무것도 바꾸지 않음) |
 | `test [--timeout <초>]` | `Test_*` 테스트 실행. 끝날 때까지 기다린다(아래 "긴 실행과 취소") |
 | `run <Module.Proc> [--timeout <초>]` | 매크로 1개 실행. 끝날 때까지 기다린다 |
 | `rollback --list\|--latest\|--backup <id>` | push 직전 백업으로 워크북 복원 |
 | `recovery status\|clear [--force]` | 격리 상태 확인·해제 |
-| `lint` | 인코딩·규약 검사(Excel 불필요) |
+| `lint` | 인코딩·규약·리본 XML 검사(Excel 불필요) |
 | `dist [--out <경로>]` | 배포본 빌드. 확장자로 형식을 고른다(`.xlsm`/`.xlam`/`.txt` 패키지) |
 | `lease acquire\|release\|status\|break` | 여러 에이전트가 한 프로젝트를 동시에 쓰지 않게 하는 잠금(보통 자동) |
 | `bugreport "<제목>"` | vbaloop 결함 리포트 작성 |
@@ -310,6 +310,16 @@ UTF-8 `.frm`과 `.frx`를 기록한다. 대상 워크북에 저장하는 단계�
 `push`는 JSON/VBA를 자동으로 빌드하지 않고, `pull`도 JSON/VBA를 갱신하지 않는다.
 그림·MultiPage·TabStrip·외부 ActiveX는 아직 지원하지 않는다.
 
+## 리본
+
+리본 탭은 XML 파일 하나(`customUI14`, Office 2010 이상)로 관리한다. `vbaloop.toml`에 `[ribbon] file`을 적으면 `push`가 코드와
+함께 워크북에 넣고, `diff`가 비교하며, `dist`의 세 형식(`.xlsm`/`.xlam`/`.txt` 패키지)에 모두 실린다.
+
+- `lint`·`push`·`dist`가 XML 형식, 스키마, 중복 id, 없는 콜백을 미리 잡는다. Excel은 이런 오류를 알리지 않고 리본만 띄우지 않는다.
+- `session start`나 `attach`로 워크북이 열려 있으면 코드만 저장되고 리본은 미뤄진다. `session stop` 뒤 `push`를 다시 실행한다.
+- 리본이 든 `.txt` 패키지는 이 기능이 있는 vbaloop나 GUI 업데이터로만 적용된다. 옛 버전은 거부한다.
+- 사용자 이미지는 지원하지 않는다(`imageMso`만).
+
 ## 설정 (`vbaloop.toml`)
 
 `setup`(또는 `init`)이 자동으로 만든다. vbaloop는 현재 폴더에서 상위 폴더로 올라가며 처음 찾은 `vbaloop.toml`이 있는
@@ -333,6 +343,9 @@ compile = true            # false면 push 전 컴파일 검사를 끈다(기존 
 [dist]                    # 선택
 version = "1.0.0"         # semver. .txt 패키지 빌드에는 필수
 exclude = ["Test_*"]
+
+[ribbon]                  # 선택. 아래 "리본"
+file = "ribbon/customUI14.xml"
 
 [backup]                  # 선택
 keep = 10                 # 0이면 push 전 백업 끔

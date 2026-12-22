@@ -45,12 +45,13 @@ public static class PackageFormat
         public string FileName => Name + Ext;
     }
 
-    public sealed record Package(Meta Meta, IReadOnlyList<Module> Modules, string Sha256);
+    public sealed record Package(Meta Meta, IReadOnlyList<Module> Modules, string Sha256, string? Ribbon = null);
 
     // ---- 쓰기 ----
 
     /// <summary>패키지 텍스트(CRLF, 끝 개행 1개). 본문 행이 예약 마커로 시작하거나 메타 값에 개행이 있으면 CliError.</summary>
-    public static string Write(Meta meta, IReadOnlyList<Module> modules)
+    /// <param name="ribbon">리본 XML(§15). 메타 키 Ribbon은 이 키를 모르는 옛 exe가 리본을 빠뜨리지 않고 거부하게 한다.</param>
+    public static string Write(Meta meta, IReadOnlyList<Module> modules, string? ribbon = null)
     {
         var lines = new List<string>
         {
@@ -62,8 +63,18 @@ public static class PackageFormat
         if (meta.Rev != null) lines.Add("Rev=" + MetaValue("Rev", meta.Rev));
         if (meta.BuiltAt != null) lines.Add("BuiltAt=" + MetaValue("BuiltAt", meta.BuiltAt));
         lines.Add("Modules=" + string.Join(",", modules.Select(m => m.FileName)));
+        if (ribbon != null) lines.Add("Ribbon=" + RibbonPart.FileName);
         lines.Add(MarkEndMeta);
 
+        if (ribbon != null)
+        {
+            var xml = CanonicalText.SplitLines(ribbon);
+            if (xml.Any(IsReservedLine)) throw new CliError($"{RibbonPart.FileName}: a line starts with a reserved package marker");
+            lines.Add("");
+            lines.Add($"{MarkFile} name={RibbonPart.FileName} encoding=utf-8");
+            lines.AddRange(xml);
+            lines.Add(MarkEndFile);
+        }
         foreach (var m in modules)
         {
             for (int i = 0; i < m.Lines.Count; i++)
@@ -156,10 +167,24 @@ public static class PackageFormat
         int i = 1;
         var meta = ParseMeta(lines, ref i);
         var files = ParseBlocks(lines, i);
-        return new Package(meta.Meta, Assemble(meta.ModuleNames, files), actual);
+        string? ribbon = TakeRibbon(meta.Ribbon, files);
+        return new Package(meta.Meta, Assemble(meta.ModuleNames, files), actual, ribbon);
     }
 
-    private static (Meta Meta, IReadOnlyList<string> ModuleNames) ParseMeta(string[] lines, ref int i)
+    /// <summary>리본 블록을 꺼낸다. 메타의 Ribbon 키와 블록은 짝이어야 한다.</summary>
+    private static string? TakeRibbon(string? metaName, Dictionary<string, RawFile> files)
+    {
+        bool hasBlock = files.Remove(RibbonPart.FileName, out var block);
+        if (metaName == null && !hasBlock) return null;
+        if (metaName != RibbonPart.FileName || block == null)
+            throw new CliError($"package Ribbon meta and the {RibbonPart.FileName} block do not match");
+        string xml = CanonicalText.ToCanonical(block.Lines);
+        try { RibbonPart.ParseXml(xml); }
+        catch (System.Xml.XmlException e) { throw new CliError($"package {RibbonPart.FileName} is not valid XML: {e.Message}"); }
+        return xml;
+    }
+
+    private static (Meta Meta, IReadOnlyList<string> ModuleNames, string? Ribbon) ParseMeta(string[] lines, ref int i)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         for (; i < lines.Length && lines[i] != MarkEndMeta; i++)
@@ -177,7 +202,7 @@ public static class PackageFormat
         if (values.ContainsKey("PostUpdate"))
             throw new CliError("package declares a PostUpdate hook, which this exe does not support",
                 "Update vbaloop, or build the package without [dist] postUpdate");
-        var known = new HashSet<string>(StringComparer.Ordinal) { "FormatVersion", "Target", "Version", "Rev", "BuiltAt", "Modules" };
+        var known = new HashSet<string>(StringComparer.Ordinal) { "FormatVersion", "Target", "Version", "Rev", "BuiltAt", "Modules", "Ribbon" };
         var unknown = values.Keys.Where(k => !known.Contains(k)).ToList();
         if (unknown.Count > 0)
             throw new CliError($"unknown package meta keys: {string.Join(", ", unknown)}",
@@ -188,7 +213,7 @@ public static class PackageFormat
         if (!SemVer.TryParse(version, out _))
             throw new CliError($"package Version is not semver: '{version}'");
         var modules = Required(values, "Modules").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return (new Meta(target, version, values.GetValueOrDefault("Rev"), values.GetValueOrDefault("BuiltAt")), modules);
+        return (new Meta(target, version, values.GetValueOrDefault("Rev"), values.GetValueOrDefault("BuiltAt")), modules, values.GetValueOrDefault("Ribbon"));
     }
 
     private static string Required(Dictionary<string, string> values, string key)
@@ -209,15 +234,16 @@ public static class PackageFormat
 
             var attrs = ParseAttributes(lines[i], i + 1);
             string name = attrs.GetValueOrDefault("name") ?? throw new CliError($"package line {i + 1}: {MarkFile} has no name=");
-            if (!SafeFileName.IsMatch(name))
+            bool isRibbon = name == RibbonPart.FileName;
+            if (!isRibbon && !SafeFileName.IsMatch(name))
                 throw new CliError($"package line {i + 1}: file name not allowed: '{name}'");
             string encoding = attrs.GetValueOrDefault("encoding") ?? throw new CliError($"package line {i + 1}: {MarkFile} has no encoding=");
             bool isFrx = name.EndsWith(".frx", StringComparison.OrdinalIgnoreCase);
             if (encoding != (isFrx ? "base64" : "utf-8"))
                 throw new CliError($"package line {i + 1}: {name} must use encoding={(isFrx ? "base64" : "utf-8")}");
             attrs.TryGetValue("kind", out var kind);
-            if (isFrx == (kind != null))
-                throw new CliError($"package line {i + 1}: {name} " + (isFrx ? "must not have kind=" : "has no kind="));
+            if ((isFrx || isRibbon) == (kind != null))
+                throw new CliError($"package line {i + 1}: {name} " + (isFrx || isRibbon ? "must not have kind=" : "has no kind="));
 
             int start = ++i;
             while (i < end && lines[i] != MarkEndFile) i++;

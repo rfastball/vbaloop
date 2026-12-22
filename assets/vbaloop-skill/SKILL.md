@@ -69,6 +69,15 @@ Commands obtain Excel on their own. How is set by `[excel] session` in `vbaloop.
 
 Only `Public Sub Test_*()` (no arguments) are collected as tests. Assert with `LogShim.AssertEq`.
 
+## Ribbon (customUI14)
+
+The ribbon lives in one XML file named by `[ribbon] file` in `vbaloop.toml`. Edit that file, then `vbaloop push`; never edit the
+part inside the workbook. push/lint/dist check the schema, duplicate ids and that every callback (`Module.Proc`) is a Public
+procedure in src, because Excel drops a broken ribbon without any message. They do not check callback parameters or
+`imageMso` names - look at the ribbon in Excel after adding buttons.
+- `payload.ribbon: "pending"` = a session has the workbook open. The code is saved; `session stop`, then `push` again
+- `diff` reports `payload.ribbon` (`same`/`changed`/`onlyInSrc`). `pull` does not bring the ribbon back to src
+
 ## UserForm design and code
 
 Before creating or redesigning a UserForm, read [references/forms.md](references/forms.md).

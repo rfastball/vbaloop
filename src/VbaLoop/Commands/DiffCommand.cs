@@ -91,6 +91,16 @@ public static class DiffCommand
         // managed(벤더링)·casingOnly(VBE 재케이싱, pull이 src 철자 보존)는 clean 판정에서 제외 —
         // 워크북↔src 바이트 차이가 pull 재기록으로 이어지지 않으므로.
         bool clean = summary.changed == 0 && summary.onlyInWorkbook == 0 && summary.onlyInSrc == 0;
+        // 리본은 [ribbon]을 설정한 프로젝트만 비교한다(§15)
+        string? ribbon = null;
+        if (cfg.RibbonPath != null)
+        {
+            if (!File.Exists(cfg.RibbonPath)) throw new CliError($"[ribbon] file not found: {cfg.RibbonPath}");
+            string? inWorkbook = RibbonPart.Read(cfg.WorkbookPath);
+            ribbon = inWorkbook == null ? "onlyInSrc"
+                : RibbonPart.Same(CanonicalText.ReadFileStripBom(cfg.RibbonPath), inWorkbook) ? "same" : "changed";
+            clean &= ribbon == "same";
+        }
 
         // --module: 표시 대상을 해당 모듈로 좁히고 워크북 쪽 본문 전체를 덤프.
         // clean/summary는 전체 비교 기준 유지 — 단건 조회가 전체 상태를 가리지 않도록.
@@ -124,7 +134,7 @@ public static class DiffCommand
         o.HumanLines.Add(
             $"diff: same {summary.same}, changed {summary.changed}, casingOnly {summary.casingOnly}, " +
             $"onlyInWorkbook {summary.onlyInWorkbook}, onlyInSrc {summary.onlyInSrc}, " +
-            $"skipped {summary.skipped}, managed {summary.managed}");
+            $"skipped {summary.skipped}, managed {summary.managed}" + (ribbon != null ? $", ribbon {ribbon}" : ""));
         foreach (var e in shown.Where(e => e.Verdict is not ("same" or "managed")))
         {
             var extra = e.Detail?.FirstDiffLine != null ? $" (first difference at line {e.Detail.FirstDiffLine})" : "";
@@ -134,7 +144,7 @@ public static class DiffCommand
 
         log.Write("info", "diff_done", new { summary, clean });
 
-        o.Payload = new { clean, summary, modules = shown, module = moduleDump };
+        o.Payload = new { clean, summary, ribbon, modules = shown, module = moduleDump };
         return o;
     }
 }

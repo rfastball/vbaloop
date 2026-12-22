@@ -38,6 +38,10 @@ public sealed class ProjectConfig
     /// <summary>저장 전 VBE 컴파일 게이트. 일회용 인스턴스에서만 동작한다. --skip-compile로 1회 생략.</summary>
     public bool PushCompile { get; init; } = true;
 
+    // ---- [ribbon] (설계 §15, 선택) ----
+    /// <summary>워크북에 넣을 customUI14 XML의 절대 경로. null이면 리본을 다루지 않는다.</summary>
+    public string? RibbonPath { get; init; }
+
     // ---- [run] (설계 §14.5, 선택) ----
     /// <summary>run/test 안전 상한(초). 추정값이 아니라 아무도 취소하지 않는 버려진 실행의 정리용 —
     /// 호출마다 넘기는 예산은 없다(--timeout은 선택).</summary>
@@ -64,7 +68,7 @@ public sealed class ProjectConfig
     public static Action<ProjectConfig>? Loaded { get; set; }
 
     private static readonly HashSet<string> KnownSections = new(StringComparer.OrdinalIgnoreCase)
-        { "project", "excel", "src", "dist", "backup", "push", "run", ManagedStamp.Section };
+        { "project", "excel", "src", "dist", "backup", "push", "ribbon", "run", ManagedStamp.Section };
     private static readonly Dictionary<string, HashSet<string>> KnownKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         ["project"] = new(StringComparer.OrdinalIgnoreCase) { "name" },
@@ -73,6 +77,7 @@ public sealed class ProjectConfig
         ["dist"] = new(StringComparer.OrdinalIgnoreCase) { "version", "exclude", "bootstrap", "stripcomments" },
         ["backup"] = new(StringComparer.OrdinalIgnoreCase) { "keep" },
         ["push"] = new(StringComparer.OrdinalIgnoreCase) { "compile" },
+        ["ribbon"] = new(StringComparer.OrdinalIgnoreCase) { "file" },
         ["run"] = new(StringComparer.OrdinalIgnoreCase) { "maxseconds" },
         // [vbaloop]은 도구 소유 섹션 — 미지 키를 거부하지 않는다(미래 exe가 키를 늘려도 이 exe가
         // 스탬프 비교까지는 도달해 "exe가 오래됨"을 말할 수 있게).
@@ -115,7 +120,7 @@ public sealed class ProjectConfig
             {
                 if (!KnownSections.Contains(section))
                     throw new CliError($"{tomlPath}: unknown section [{section}]",
-                        "supported sections: [project], [excel], [src], [dist], [backup], [push], [run], [vbaloop]");
+                        "supported sections: [project], [excel], [src], [dist], [backup], [push], [ribbon], [run], [vbaloop]");
                 if (string.Equals(section, ManagedStamp.Section, StringComparison.OrdinalIgnoreCase))
                     continue;
                 foreach (var key in doc[section].Keys)
@@ -161,6 +166,7 @@ public sealed class ProjectConfig
             DistStripComments = GetBool(doc, "dist", "stripComments") ?? false,
             BackupKeep = backupKeep,
             PushCompile = pushCompile,
+            RibbonPath = GetRibbonPath(doc, root, tomlPath),
             RunMaxSeconds = runMax,
             ManagedBy = GetString(doc, ManagedStamp.Section, ManagedStamp.Key),
         };
@@ -186,6 +192,16 @@ public sealed class ProjectConfig
         if (keep < 0)
             throw new CliError($"{tomlPath}: [backup].keep must be >= 0 (currently {keep})", "keep = 10 (0 disables the pre-push backup)");
         return keep;
+    }
+
+    /// <summary>[ribbon] 섹션이 있으면 file은 필수다. 빠진 값을 "리본 없음"으로 넘기면 옛 리본이 말없이 남는다.</summary>
+    private static string? GetRibbonPath(Dictionary<string, Dictionary<string, object>> doc, string root, string tomlPath)
+    {
+        if (!doc.ContainsKey("ribbon")) return null;
+        string? file = GetString(doc, "ribbon", "file");
+        if (string.IsNullOrWhiteSpace(file))
+            throw new CliError($"{tomlPath}: [ribbon].file must be a path", "file = \"ribbon/customUI14.xml\" (relative to the project root)");
+        return Path.GetFullPath(Path.Combine(root, file));
     }
 
     /// <summary>[run] maxSeconds: 1 이상 정수만. 오타·문자열을 기본값으로 떨어뜨리지 않는다.</summary>

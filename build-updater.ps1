@@ -32,7 +32,7 @@ try {
     & $DotNet publish src/VbaLoop/VbaLoop.csproj @common -o $cliDir
     if ($LASTEXITCODE -ne 0) { throw 'CLI publish failed' }
     $cli = Join-Path $cliDir 'vbaloop.exe'
-    # GUI 안에는 런타임을 중복 내장하지 않는다. CLI는 외부 패키지 의존성이 없는 관리 DLL이다.
+    # GUI 안에는 런타임을 중복 내장하지 않는다. 외부 패키지(Open XML SDK)는 lint/push/dist만 쓰므로 vbaloop.dll만 내장한다(설계 §15).
     & $DotNet publish src/VbaLoop/VbaLoop.csproj -c Release -r win-x64 "-p:Version=$Version" `
         -p:SelfContained=false -p:PublishSingleFile=false -p:UseAppHost=false -p:DebugType=None -o $engineDir
     if ($LASTEXITCODE -ne 0) { throw 'Embedded engine publish failed' }
