@@ -64,6 +64,19 @@ public sealed class RibbonTests : IDisposable
     public void Lint_UnqualifiedCallbackInTwoModules_IsAmbiguous()
         => Assert.Equal("RIBBON_CALLBACK", Assert.Single(Lint(Good, new DistModule("modB", ".bas", Array.Empty<string>(), new[] { "Sub Act()" }))).Code);
 
+    [Theory]
+    [InlineData(".cls", "False", true)]   // 클래스
+    [InlineData(".frm", "False", true)]
+    [InlineData(".cls", "True", false)]   // 시트·통합 문서 모듈
+    public void Lint_CallbackInObjectModule_OnlyDocumentModulesAccepted(string ext, string exposed, bool refused)
+    {
+        var module = new DistModule("Obj", ext,
+            new[] { "Attribute VB_PredeclaredId = True", $"Attribute VB_Exposed = {exposed}" }, new[] { "Public Sub Act(c As IRibbonControl)" });
+        var findings = Lint(Good.Replace("onLoad=\"modUi.Loaded\"", "onLoad=\"Obj.Act\""), module);
+        if (refused) Assert.Equal("RIBBON_CALLBACK", Assert.Single(findings).Code);
+        else Assert.Empty(findings);
+    }
+
     // ---- 파일 ----
 
     private string Workbook(string? relationship = null)
@@ -104,6 +117,18 @@ public sealed class RibbonTests : IDisposable
         RibbonPart.Write(path, Good);
         Assert.True(RibbonPart.Same(Good, RibbonPart.Read(path)));
         Assert.DoesNotContain("customUI/customUI14.xml", Entries(path));
+    }
+
+    [Fact]
+    public void Write_RelationshipIdsStayUnique()
+    {
+        string path = Workbook("<Relationship Id=\"rIdVbaloopRibbon\" Type=\"http://x/other\" Target=\"customUI/mine.xml\"/>");
+        RibbonPart.Write(path, Good);
+        using var zip = ZipFile.OpenRead(path);
+        using var reader = new StreamReader(zip.GetEntry("_rels/.rels")!.Open());
+        var ids = RibbonPart.ParseXml(reader.ReadToEnd()).Root!.Elements().Select(e => e.Attribute("Id")!.Value).ToList();
+        Assert.Equal(3, ids.Count);
+        Assert.Equal(ids.Count, ids.Distinct().Count());
     }
 
     [Fact]

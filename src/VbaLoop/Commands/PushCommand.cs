@@ -96,7 +96,7 @@ public static class PushCommand
                 if (ribbon != null && !RibbonPart.Same(ribbon, RibbonPart.Read(cfg.WorkbookPath)))
                     return PushRibbonOnly(o, cfg, ribbon, fingerprint, sync, log);
                 o.HumanLines.Add("push: no changes (source fingerprint matches, no-op)");
-                o.Payload = new { cached = true, fingerprint, modules = Array.Empty<object>() };
+                o.Payload = new { cached = true, fingerprint, ribbon = ribbon == null ? null : "same", modules = Array.Empty<object>() };
                 return o;
             }
             if (opts.Force)
@@ -627,9 +627,7 @@ public static class PushCommand
                 Header = split.Header,
                 Body = split.Body,
                 FrxPath = frx,
-                IsDocumentHeader =
-                    split.Header.Any(l => l.Contains("VB_PredeclaredId = True", StringComparison.OrdinalIgnoreCase)) &&
-                    split.Header.Any(l => l.Contains("VB_Exposed = True", StringComparison.OrdinalIgnoreCase)),
+                IsDocumentHeader = VbaHeader.IsDocument(split.Header),
             });
         }
 

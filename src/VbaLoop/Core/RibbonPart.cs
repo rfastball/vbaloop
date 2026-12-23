@@ -65,7 +65,7 @@ public static class RibbonPart
                 if (rel == null)
                 {
                     rels.Root!.Add(new XElement(RelNs + "Relationship",
-                        new XAttribute("Id", "rIdVbaloopRibbon"), new XAttribute("Type", RelType), new XAttribute("Target", PartPath)));
+                        new XAttribute("Id", "rId" + Guid.NewGuid().ToString("N")), new XAttribute("Type", RelType), new XAttribute("Target", PartPath)));
                     WriteEntry(zip, RelsPath, stream => rels.Save(stream));
                 }
                 WriteEntry(zip, rel == null ? PartPath : TargetOf(rel), stream => stream.Write(CanonicalText.Utf8NoBom.GetBytes(xml)));

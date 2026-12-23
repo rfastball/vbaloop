@@ -91,6 +91,8 @@ public static class RibbonLint
 
     private static void CheckCallbacks(XDocument doc, IReadOnlyList<DistModule> modules, Action<XObject?, string, string> add)
     {
+        // 콜백은 매크로처럼 이름으로 불린다. 클래스와 폼의 프로시저는 개체 없이 부를 수 없어 후보가 아니다
+        modules = modules.Where(m => m.Ext.Equals(".bas", StringComparison.OrdinalIgnoreCase) || VbaHeader.IsDocument(m.Header)).ToList();
         var procs = modules.ToDictionary(m => m.Name,
             m => m.Body.Select(l => PublicProc.Match(l)).Where(x => x.Success).Select(x => x.Groups[1].Value)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),
@@ -110,7 +112,7 @@ public static class RibbonLint
                 if (hits > 1) add(attr, "RIBBON_CALLBACK", $"{use}: {hits} modules have a Public {proc} — write Module.{proc}");
             }
             else if (!procs.TryGetValue(parts[^2], out var known))
-                add(attr, "RIBBON_CALLBACK", $"{use}: module {parts[^2]} is not in the source");
+                add(attr, "RIBBON_CALLBACK", $"{use}: {parts[^2]} is not a standard, sheet or workbook module in the source");
             else if (!known.Contains(proc))
                 add(attr, "RIBBON_CALLBACK", $"{use}: module {parts[^2]} has no Public {proc}");
         }

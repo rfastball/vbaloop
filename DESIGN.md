@@ -846,7 +846,7 @@ Excel에 상태가 남고, 같은 Excel을 쓰는 다음 테스트나 유지 세
   (`imageMso`만). 옛 `customUI.xml`(2006/01)이 워크북에 있으면 그대로 둔다. Excel 2010 이상은 customUI14를 쓴다.
 - **검사**(`Core/RibbonLint`): Excel은 스키마 위반이나 없는 콜백을 기본 설정에서 알리지 않고 리본만 띄우지 않는다. 그래서
   lint·push·dist가 Excel을 띄우기 전에 XML 형식, 스키마, 중복 id, 콜백(`on*`/`get*`/`loadImage`)이 가리키는 Public
-  프로시저의 존재를 확인한다. dist는 제외 뒤 남은 모듈에서 찾는다. 콜백의 매개변수 모양과 `imageMso` 이름은 검사하지 않는다.
+  프로시저의 존재를 확인한다. 표준·시트·통합 문서 모듈만 본다(클래스와 폼의 프로시저는 이름으로 부를 수 없다). dist는 제외 뒤 남은 모듈에서 찾는다. 콜백의 매개변수 모양과 `imageMso` 이름은 검사하지 않는다.
 - **스키마 판정은 Open XML SDK가 한다.** GUI 업데이터는 의존 DLL 없이 `vbaloop.dll`만 내장하므로(§13.9)
   `push --package` 경로는 `RibbonLint`를 부르지 않는다. 패키지는 dist가 이미 검사했고, 적용은 해시와 XML 형식만 본다.
 - **쓰기**(`Core/RibbonPart`): 열린 파일에는 쓸 수 없으므로 저장하고 닫은 뒤 쓴다. 같은 폴더의 임시 사본을 고치고 다시
