@@ -29,6 +29,12 @@
     <InternalsVisibleTo Include="VbaLoop.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- lint/push/dist의 리본 스키마 검사 전용(Core/RibbonLint). GUI 업데이터가 내장하는 vbaloop.dll에는 이 DLL이
+         없으므로 패키지 적용 경로에서 쓰면 안 된다(설계 §15). -->
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.1.1" />
+  </ItemGroup>
+
   <!-- git describe를 SourceRevisionId로 주입 -> InformationalVersion "1.0.0+<rev>"
        (vbaloop version이 판독). -dirty 접미 = 미커밋 소스 빌드. git 실패 시 nogit 폴백.
        -p:Version이 없으면(로컬/CI 빌드) Version도 마지막 v* 태그에서 유도한다 — repo 빌드 exe가

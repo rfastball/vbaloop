@@ -81,6 +81,7 @@ public static class PushCommand
 
         using var cmdLock = CommandMutex.Acquire(cfg);
         LeaseService.AcquireOrRenew(cfg, "push", log);
+        string? ribbon = RibbonLint.LoadOrThrow(cfg); // 워크북을 건드리기 전에 검사한다(§15)
 
         // 0. 해시 캐시(changed-only): 지문 일치면 no-op 성공 (--prune/--force 시에는 우회)
         // 캐시는 세션 메타가 아니라 영속 sync.json — session stop 후에도 살아남는다.
@@ -92,8 +93,10 @@ public static class PushCommand
         {
             if (!opts.Force && !opts.Prune)
             {
+                if (ribbon != null && !RibbonPart.Same(ribbon, RibbonPart.Read(cfg.WorkbookPath)))
+                    return PushRibbonOnly(o, cfg, ribbon, fingerprint, sync, log);
                 o.HumanLines.Add("push: no changes (source fingerprint matches, no-op)");
-                o.Payload = new { cached = true, fingerprint, modules = Array.Empty<object>() };
+                o.Payload = new { cached = true, fingerprint, ribbon = ribbon == null ? null : "same", modules = Array.Empty<object>() };
                 return o;
             }
             if (opts.Force)
@@ -106,7 +109,7 @@ public static class PushCommand
         try
         {
             return ComFailureGuard.Run(cfg, meta, log,
-                () => Execute(o, opts, cfg, app, meta, ses.Ephemeral, sync, fingerprint, log));
+                () => Execute(o, opts, cfg, app, meta, ses.Ephemeral, sync, fingerprint, ribbon, log));
         }
         finally
         {
@@ -116,7 +119,7 @@ public static class PushCommand
 
     /// <param name="ephemeral">이 명령 전용 일회용 Excel — 실패하면 원복 대신 저장 없이 폐기하고, 저장 전 컴파일 게이트를 돈다.</param>
     private static Outcome Execute(Outcome o, CliArgs opts, ProjectConfig cfg, dynamic app, SessionMeta meta,
-        bool ephemeral, SyncCache sync, string fingerprint, ToolLog log)
+        bool ephemeral, SyncCache sync, string fingerprint, string? ribbon, ToolLog log)
     {
 
         // 1. 파일 읽기 + 사전 검증 — 워크북을 건드리기 전에 전부 끝낸다
@@ -124,6 +127,8 @@ public static class PushCommand
         var srcModules = LoadSrc(cfg, codePage, log);
 
         dynamic wb = SessionService.FindWorkbook(app, meta.WorkbookFullName);
+        // 리본을 넣을 수 없는 파일(암호·문서보안)이면 여기서, 코드를 주입하기 전에 멈춘다
+        string? ribbonState = ribbon == null ? null : RibbonPart.Same(ribbon, RibbonPart.Read(cfg.WorkbookPath)) ? "same" : "pending";
 
         // read-only 워크북에 주입하면 Save가 조용히 SaveAs 오탈출한다.
         // session start가 이미 fail-fast하지만, 구 바이너리로 만든 채택 세션·세션 중 잠금 발생을
@@ -158,7 +163,11 @@ public static class PushCommand
 
         // 0.5. push 전 백업 — 첫 워크북 변형 직전. 캐시 히트(no-op)는 위에서 이미 반환했다.
         // 실패하면 워크북을 건드리기 전에 중단(fail closed): 백업 없는 주입은 rollback 근거가 없다.
-        string? backupId = BackupBeforeMutation(cfg, app, wb, fingerprint, sync, log);
+        string? backupId = BackupBeforeMutation(cfg, path =>
+        {
+            app.DisplayAlerts = false;
+            ComRetry.Invoke(() => { wb.SaveCopyAs(path); });
+        }, fingerprint, sync, log);
         if (backupId != null)
             o.HumanLines.Add($"backup: _dbg/backups/{backupId} (undo: "
                              + (ephemeral ? "" : "after session stop, ") + "vbaloop rollback --latest)");
@@ -331,26 +340,65 @@ public static class PushCommand
             fingerprint,
         });
 
+        // 8. 리본: 열린 파일에는 쓸 수 없어 저장하고 닫은 뒤 넣는다. 유지 세션은 닫지 않으므로 다음 push로 미룬다
+        //    (코드 지문은 이미 기록돼 그 push는 리본만 넣는다).
+        if (ribbonState == "pending" && ephemeral)
+        {
+            ComRetry.Invoke(() => { wb.Close(false); });
+            try { RibbonPart.Write(cfg.WorkbookPath, ribbon!); }
+            catch (CliError e)
+            {
+                log.Write("error", "push_ribbon_failed", new { error = e.Message });
+                o.Payload = BuildPayload(results, fingerprint, saved: true, backupId, compile: compilePayload, ribbon: "failed");
+                o.Fail($"code was saved but the ribbon was not applied: {e.Message}",
+                    "Close other programs using the workbook, then run vbaloop push again (it applies only the ribbon)", environment: e.Environment);
+                return o;
+            }
+            ribbonState = "applied";
+        }
+
         var summary = results.GroupBy(r => r.Action).Select(g => $"{g.Key} {g.Count()}");
         o.HumanLines.Add($"push done (saved): {string.Join(", ", summary)}"
-                         + (compile != null ? $", compile {compile.Label}" : ""));
-        o.Payload = BuildPayload(results, fingerprint, saved: true, backupId, compile: compilePayload);
+                         + (compile != null ? $", compile {compile.Label}" : "")
+                         + (ribbonState != null ? $", ribbon {ribbonState}" : ""));
+        o.Payload = BuildPayload(results, fingerprint, saved: true, backupId, compile: compilePayload, ribbon: ribbonState);
+        if (ribbonState == "pending")
+            o.Hint = "the ribbon was not applied because the session has the workbook open - run vbaloop session stop, then vbaloop push";
         // 사용자가 끈 것이 아닌 생략(attach)은 성공처럼 읽히기 쉽다 — run/test 실패를 push 문제로 되짚게 hint로 노출
         if (compile == null && meta.IsExternal)
-            o.Hint = "compile was not verified in the attached Excel — if the next run/test fails with a compile error modal, fix src and push again";
+            o.Hint = (o.Hint != null ? o.Hint + ". Also, " : "") + "compile was not verified in the attached Excel — if the next run/test fails with a compile error modal, fix src and push again";
         return o;
     }
 
     private static object BuildPayload(List<ModuleResult> results, string fingerprint, bool saved, string? backupId,
-        object? recovery = null, object? compile = null) => new
+        object? recovery = null, object? compile = null, string? ribbon = null) => new
     {
         saved,
         fingerprint,
         backup = backupId,
         recovery,
         compile,
+        ribbon,
         modules = results.Select(m => new { name = m.Name, action = m.Action, reason = m.Reason }),
     };
+
+    /// <summary>코드는 그대로이고 리본만 바뀐 push — 파일 작업뿐이라 Excel을 띄우지 않는다.</summary>
+    private static Outcome PushRibbonOnly(Outcome o, ProjectConfig cfg, string ribbon, string fingerprint, SyncCache sync, ToolLog log)
+    {
+        try { PackageApplyCommand.CheckWritable(cfg.WorkbookPath); }
+        catch (CliError e) when (e.Code == "file_locked")
+        {
+            throw new CliError($"the ribbon cannot be applied while the workbook is open: {cfg.WorkbookPath}",
+                "Run vbaloop session stop (or have the user close the workbook), then retry", environment: true);
+        }
+        string? backupId = BackupBeforeMutation(cfg, path => File.Copy(cfg.WorkbookPath, path), fingerprint, sync, log);
+        if (backupId != null) o.HumanLines.Add($"backup: _dbg/backups/{backupId} (undo: vbaloop rollback --latest)");
+        RibbonPart.Write(cfg.WorkbookPath, ribbon);
+        log.Write("info", "push_ribbon_only", new { workbook = cfg.WorkbookPath });
+        o.HumanLines.Add("push done (saved): no code changes, ribbon applied");
+        o.Payload = BuildPayload(new(), fingerprint, saved: true, backupId, ribbon: "applied");
+        return o;
+    }
 
     // ---- 6.5단계: 컴파일 게이트 ----
 
@@ -487,12 +535,12 @@ public static class PushCommand
     // ---- 0.5단계: push 전 백업 ----
 
     /// <summary>
-    /// 세션 워크북의 현재(메모리) 상태를 SaveCopyAs로 _dbg/backups/&lt;id&gt;-push/에 복제하고 보존 정책을
-    /// 적용한다. SaveCopyAs는 FullName/Saved 플래그를 바꾸지 않는다. keep = 0이면 null(비활성).
+    /// 세션 워크북의 현재(메모리) 상태를 SaveCopyAs로(리본만 바꿀 때는 파일 복사로) _dbg/backups/&lt;id&gt;-push/에
+    /// 복제하고 보존 정책을 적용한다. SaveCopyAs는 FullName/Saved 플래그를 바꾸지 않는다. keep = 0이면 null(비활성).
     /// 치명 COM 오류는 그대로 전파해 ComFailureGuard가 poison하게 하고, 그 외 실패는 CliError로 중단.
     /// </summary>
     private static string? BackupBeforeMutation(
-        ProjectConfig cfg, dynamic app, dynamic wb, string fingerprint, SyncCache sync, ToolLog log)
+        ProjectConfig cfg, Action<string> copyTo, string fingerprint, SyncCache sync, ToolLog log)
     {
         if (cfg.BackupKeep <= 0)
         {
@@ -503,8 +551,7 @@ public static class PushCommand
         var slot = BackupStore.Allocate(cfg.BackupsDir, BackupStore.KindPush, cfg.WorkbookPath, DateTime.UtcNow);
         try
         {
-            app.DisplayAlerts = false;
-            ComRetry.Invoke(() => { wb.SaveCopyAs(slot.CopyPath); });
+            copyTo(slot.CopyPath);
             BackupStore.Complete(slot, new BackupStore.Metadata
             {
                 Command = "push",
@@ -580,9 +627,7 @@ public static class PushCommand
                 Header = split.Header,
                 Body = split.Body,
                 FrxPath = frx,
-                IsDocumentHeader =
-                    split.Header.Any(l => l.Contains("VB_PredeclaredId = True", StringComparison.OrdinalIgnoreCase)) &&
-                    split.Header.Any(l => l.Contains("VB_Exposed = True", StringComparison.OrdinalIgnoreCase)),
+                IsDocumentHeader = VbaHeader.IsDocument(split.Header),
             });
         }
 

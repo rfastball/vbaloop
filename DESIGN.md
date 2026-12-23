@@ -63,7 +63,7 @@ CLI. src 텍스트 파일과 워크북 VBProject를 손상 없이 왕복시키�
   켜고, `--kill-orphans`는 §11.5 기준의 고아만 정리한다. 둘 다 명시할 때만 동작한다.
 - `status`: 세션 상태(none/active/poisoned/stale/busy/quarantined), src와 마지막 push의 동기화 여부.
 - `diff`: 워크북 vs src 읽기 전용 비교. 모듈별 same/changed/casingOnly/onlyInWorkbook/onlyInSrc와
-  첫 차이 행을 보고한다. `--module`은 워크북 쪽 본문을 덤프한다. 차이가 있어도 exit 0이다(`payload.clean`).
+  첫 차이 행을 보고한다. `[ribbon]`이 있으면 리본도 비교한다(§15). `--module`은 워크북 쪽 본문을 덤프한다. 차이가 있어도 exit 0이다(`payload.clean`).
   ephemeral 모드는 읽기 전용 일회용 인스턴스로, persistent 모드는 살아 있는 세션에서만 동작한다(진단이 세션
   Excel을 띄우는 것 자체가 부작용이라 auto-ensure하지 않는다).
 - `status`: `payload.mode`(ephemeral/persistent)를 함께 보고한다. ephemeral 모드의 세션 none은 정상이다.
@@ -117,6 +117,7 @@ CLI. src 텍스트 파일과 워크북 VBProject를 손상 없이 왕복시키�
    - 탈출구: `push --skip-compile`(1회), `[push] compile = false`(프로젝트). 이번 변경과 무관한 기존 컴파일 오류가
      있는 레거시 워크북용이다.
 6. 저장. 저장하지 않은 성공은 보고하지 않는다.
+7. `[ribbon]`이 있고 워크북의 리본과 다르면 워크북을 닫은 뒤 넣는다(§15).
 
 `--package <txt> --workbook <파일>`은 정본 대신 업무 워크북에 패키지를 적용하는 모드다(§13.3).
 
@@ -165,7 +166,7 @@ pull은 `--force`를 요구한다.
 exe가 프로젝트의 관리 스탬프보다 오래되면 init은 아무것도 쓰지 않고 거부한다(§12.2).
 
 ### lint / bugreport / version / setup
-- `lint`: 인코딩·규약·헤더·VB_Name·frm/frx 짝 전수 검사. Excel이 필요 없다.
+- `lint`: 인코딩·규약·헤더·VB_Name·frm/frx 짝·리본(§15) 전수 검사. Excel이 필요 없다.
 - `bugreport`: 결함 리포트 템플릿을 만든다. 소스 레포에서는 `docs\bugreports\`, 설치본에서는 `_dbg\bugreports\`
   + GitHub 이슈 링크.
 - `version`: semver + git 리비전 + 빌드 시각(§12.1).
@@ -197,6 +198,9 @@ stripComments = false
 
 [backup]                      # 선택
 keep = 10
+
+[ribbon]                      # 선택(§15)
+file = "ribbon/customUI14.xml"  # 루트 기준 상대 경로
 
 [run]                         # 선택
 maxSeconds = 3600             # run/test 안전 상한(§14.5). 소요시간 추정이 아니라 버려진 실행 정리용
@@ -542,6 +546,9 @@ Modules=modMain.bas,Sheet1.cls,ThisWorkbook.cls,frmInput.frm
 - 모듈 블록의 `kind`는 `std`/`class`/`form`/`document`/`workbook` 중 하나이고, 확장자와 맞아야 한다(`workbook`은
   하나만). `.cls` 헤더만으로는 시트·통합 문서 모듈과 클래스를 가를 수 없어, dist가 스테이징 사본의 컴포넌트
   타입과 `Workbook.CodeName`으로 정해 싣는다. `.frx` 블록에는 `kind`가 없다.
+- 리본(§15)이 있으면 메타에 `Ribbon=customUI14.xml`, 첫 블록으로 `@@FILE name=customUI14.xml encoding=utf-8`(`kind` 없음)을
+  싣는다. 리본이 없는 패키지의 형식은 그대로다. 이 키를 모르는 옛 exe는 "모르는 메타 키"로 거부한다. 리본을
+  말없이 빠뜨린 채 성공하는 것보다 낫다.
 - `Modules`는 mirror 판정의 기준이다. `@@FILE` 블록과 목록이 어긋나면 거부한다.
 - 모듈 본문의 행이 예약 마커와 같으면 dist가 거부한다.
 - 읽는 쪽이 모르는 `FormatVersion`이면 추측하지 않고 거부한다. hint는 exe 갱신이다(반입 환경이면 새 exe 반입).
@@ -578,6 +585,7 @@ Modules=modMain.bas,Sheet1.cls,ThisWorkbook.cls,frmInput.frm
   7. 문서 속성 갱신: `vbaloop_Target`, `vbaloop_BuildVersion`/`_BuildRev`/`_BuiltAt`, `vbaloop_PackageSha256`,
      `vbaloop_AppliedAt`.
   8. 저장(원래 형식 유지). 실패하면 저장 없이 버린다. 디스크의 업무 파일은 적용 전 그대로 남는다.
+  9. 패키지에 리본이 있고 워크북과 다르면 닫은 뒤 넣는다(§15).
 - 플래그: `--plan`, `--adopt`, `--allow-downgrade`, `--json`만 받는다. `--force`(지문 캐시가 없다)와
   `--skip-compile`(코드 전체를 교체하므로 컴파일 실패는 패키지 결함이다, 개발 PC에서 고친다)은 거부한다.
   `--prune`·`--force-form-import`는 상시 켜져 있어 지정해도 효과가 없다.
@@ -599,6 +607,7 @@ Modules=modMain.bas,Sheet1.cls,ThisWorkbook.cls,frmInput.frm
   - 모든 모듈의 코드가 같다(push의 변경 판정과 같은 정규화). 폼은 코드비하인드만 `CodeModule.Lines`로 비교한다.
   - 합성 `modBuildInfo`는 비교에서 뺀다. 빌드마다 `BuiltAt`이 달라, 같은 src를 다시 빌드한 패키지(예: 워크북 dist와
     같은 버전의 패키지)를 "다른 코드"로 거부하게 된다. 버전 자체는 앞 단계가 문서 속성으로 판정한다.
+  - 패키지에 리본이 있으면 리본도 같아야 한다(다르면 `changedModules`에 `(ribbon)`).
   - 폼 레이아웃은 비교하지 않는다. 연속 Export에서도 frx 바이트가 달라지고, Caption을 바꿔도 frm 텍스트가
     같아서(experiments/userform) 디자이너 비교를 믿을 수 없다. 현장에서 레이아웃만 바뀐 파일은 "이미 적용됨"으로
     지나가므로, 바로잡으려면 버전을 올려 다시 배포한다. 실제로 적용하는 경로는 폼을 항상 재Import하므로 영향이 없다.
@@ -827,3 +836,28 @@ Excel에 상태가 남고, 같은 Excel을 쓰는 다음 테스트나 유지 세
   `"FALSE"`를 돌려준다(VBA에서도 같다). 스냅숏은 이를 "Excel이 쥔 상태"로 본다.
 - 다루지 않는 것: 반쯤 쓴 시트 데이터, 매크로가 닫은 기존 문서, `CreateObject`로 띄운 외부 앱, 임시 파일. 테스트는
   셋업을 멱등하게(있으면 지우고 다시 만들기) 짜서 정리 코드에 기대지 않는다.
+
+## 15. 리본 (customUI14)
+
+리본 XML은 VBA나 COM으로 읽고 쓸 수 없고, xlsm 안의 파트(`customUI/customUI14.xml`)와 관계(`_rels/.rels`)로만 존재한다.
+`[ribbon] file`을 적은 프로젝트만 다룬다. 적지 않은 프로젝트의 워크북 리본은 건드리지 않는다.
+
+- **원본은 XML 파일이다.** 지원 형식은 Office 2010 이상의 `2009/07/customui` 하나이고, 사용자 이미지 파트는 넣지 않는다
+  (`imageMso`만). 옛 `customUI.xml`(2006/01)이 워크북에 있으면 그대로 둔다. Excel 2010 이상은 customUI14를 쓴다.
+- **검사**(`Core/RibbonLint`): Excel은 스키마 위반이나 없는 콜백을 기본 설정에서 알리지 않고 리본만 띄우지 않는다. 그래서
+  lint·push·dist가 Excel을 띄우기 전에 XML 형식, 스키마, 중복 id, 콜백(`on*`/`get*`/`loadImage`)이 가리키는 Public
+  프로시저의 존재를 확인한다. 표준·시트·통합 문서 모듈만 본다(클래스와 폼의 프로시저는 이름으로 부를 수 없다). dist는 제외 뒤 남은 모듈에서 찾는다. 콜백의 매개변수 모양과 `imageMso` 이름은 검사하지 않는다.
+- **스키마 판정은 Open XML SDK가 한다.** GUI 업데이터는 의존 DLL 없이 `vbaloop.dll`만 내장하므로(§13.9)
+  `push --package` 경로는 `RibbonLint`를 부르지 않는다. 패키지는 dist가 이미 검사했고, 적용은 해시와 XML 형식만 본다.
+- **쓰기**(`Core/RibbonPart`): 열린 파일에는 쓸 수 없으므로 저장하고 닫은 뒤 쓴다. 같은 폴더의 임시 사본을 고치고 다시
+  읽어 확인한 다음 원자 교체한다. zip이 아닌 파일(암호, 문서보안)은 코드를 주입하기 전에 `ribbon_unsupported_file`로 멈춘다.
+- **push**: 코드가 그대로이고 리본만 다르면 백업 뒤 파일만 고친다(Excel 없음). 결과는 `payload.ribbon`(`same`/`applied`/
+  `pending`/`failed`)이다. 유지·attach 세션은 워크북을 닫지 않으므로 코드만 저장하고 `pending`과 hint를 남긴다. 세션을 끝낸
+  다음 push가 리본만 넣는다. 코드 지문은 리본을 포함하지 않고, 리본은 매번 워크북의 실제 파트와 비교한다.
+- **pull은 리본을 가져오지 않는다.** 다른 도구로 워크북의 리본을 고쳤으면 diff가 `ribbon changed`로 알린다.
+- **dist**: 세 형식 모두 원본 XML을 싣는다. `.xlsm`/`.xlam`은 저장 뒤 같은 방법으로 넣는다.
+- **적용 실패**: 코드 저장 뒤 리본 쓰기만 실패하면 `ribbon_failed`로 실패를 보고한다. 같은 패키지를 다시 적용하면 §13.4의
+  재적용 판정으로 리본이 마저 들어간다. 리본이 없는 패키지는 워크북의 리본을 지우지 않는다.
+
+검증(2026-12-23, 실제 업무 워크북 사본): 리본만 push, 코드와 함께 push, 유지 세션 pending 뒤 반영, 없는 콜백 거부,
+dist 세 형식, 리본 없던 파일에 패키지 적용, 같은 패키지 재적용으로 빠진 리본 복구, GUI 내장 엔진으로 적용.

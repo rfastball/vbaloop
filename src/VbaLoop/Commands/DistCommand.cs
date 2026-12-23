@@ -76,6 +76,8 @@ public static class DistCommand
             return o;
         }
 
+        string? ribbon = RibbonLint.LoadOrThrow(cfg, classified.Included); // 제외된 모듈의 콜백도 여기서 잡힌다(§15)
+
         // 2. 동기화 가드: on-disk 워크북 == 마지막 push == src (사본의 코드 신뢰 근거)
         var sync = SyncCache.Load(SyncCache.PathFor(cfg));
         string fingerprint = Fingerprint.Compute(cfg.SrcRoot);
@@ -180,7 +182,7 @@ public static class DistCommand
                     try { app.Quit(); } catch { /* finally에서 kill 보증 */ }
                     var pkgModules = DistPackageBuilder.Build(classified.Included, kinds, strip, version, rev, builtAt,
                         name => ReadFrx(cfg, name));
-                    string text = PackageFormat.Write(new PackageFormat.Meta(cfg.ProjectName, version, rev, builtAt), pkgModules);
+                    string text = PackageFormat.Write(new PackageFormat.Meta(cfg.ProjectName, version, rev, builtAt), pkgModules, ribbon);
                     string pkgStage = outPath + ".tmp-" + Environment.ProcessId;
                     File.WriteAllText(pkgStage, text, CanonicalText.Utf8NoBom);
                     PackageFormat.Package pkg;
@@ -198,6 +200,7 @@ public static class DistCommand
                         included = pkgModules.Select(m => m.FileName),
                         excluded = classified.ExcludedNames,
                         logShimFlipped = mut.LogShimFlipped,
+                        ribbon = ribbon != null,
                         stripComments = strip,
                         compile = compile == null ? new { result = "skipped", detail = (string?)null }
                             : new { result = compile.Label, detail = compile.Detail },
@@ -206,7 +209,7 @@ public static class DistCommand
                     };
                     o.HumanLines.Add($"dist done: {outPath} [package]");
                     o.HumanLines.Add($"  target {cfg.ProjectName}, version {version} (rev {rev}, built {builtAt})");
-                    o.HumanLines.Add($"  {pkgModules.Count} modules, sha256 {pkg.Sha256}");
+                    o.HumanLines.Add($"  {pkgModules.Count} modules{(ribbon != null ? " + ribbon" : "")}, sha256 {pkg.Sha256}");
                     o.HumanLines.Add(compile == null ? "  compile check: skipped (--skip-compile)"
                         : $"  compile check: {compile.Label}");
                     foreach (var w in warnings) o.HumanLines.Add($"  warning: {w}");
@@ -237,6 +240,8 @@ public static class DistCommand
                 ComRetry.Invoke(() => { wb.Close(false); });
                 try { app.Quit(); } catch { /* finally에서 kill 보증 */ }
 
+                if (ribbon != null) RibbonPart.Write(savePath, ribbon);
+
                 // 원자 이동: wb.Close로 저장 파일 핸들이 풀린 뒤에만 최종 경로로 교체.
                 // 이 지점 이전의 어떤 실패도 outPath(기존 배포본)를 건드리지 않는다.
                 MoveIntoPlace(savePath, outPath);
@@ -260,6 +265,7 @@ public static class DistCommand
                     removed = mut.Removed,
                     strippedModules = mut.Stripped,
                     logShimFlipped = mut.LogShimFlipped,
+                    ribbon = ribbon != null,
                     stripComments = strip,
                     bootstrap = bootResult,
                     compile = compile == null ? new { result = "skipped", detail = (string?)null }
@@ -272,7 +278,7 @@ public static class DistCommand
                 o.HumanLines.Add($"  included {classified.Included.Count} / excluded {classified.ExcludedNames.Count}" +
                     (mut.Removed > 0 ? $" (removed {mut.Removed})" : "") +
                     (strip ? $", comments stripped in {mut.Stripped} modules" : "") +
-                    (mut.LogShimFlipped ? ", LogShim sanitized" : ""));
+                    (mut.LogShimFlipped ? ", LogShim sanitized" : "") + (ribbon != null ? ", ribbon" : ""));
                 if (bootstrap != null) o.HumanLines.Add($"  bootstrap run: {bootstrap}");
                 o.HumanLines.Add(compile == null ? "  compile check: skipped (--skip-compile)"
                     : $"  compile check: {compile.Label}");

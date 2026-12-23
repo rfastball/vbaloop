@@ -95,6 +95,11 @@ public static class VbaHeader
     private static bool IsBlockEnd(string t)
         => t.Equals("End", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>시트·통합 문서 모듈의 헤더인가(둘 다 True). 보통 클래스와 폼은 VB_Exposed가 False다.</summary>
+    public static bool IsDocument(IReadOnlyList<string> header)
+        => header.Any(l => l.Contains("VB_PredeclaredId = True", StringComparison.OrdinalIgnoreCase))
+           && header.Any(l => l.Contains("VB_Exposed = True", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// 신규 컴포넌트용 타입별 표준 헤더 합성(설계 §4 pull).
     /// VB_PredeclaredId 등은 VBIDE로 읽을 수 없으므로 비표준 클래스는 합성 불가 —

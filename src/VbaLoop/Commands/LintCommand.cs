@@ -19,6 +19,8 @@ public static class LintCommand
 
         int codePage = NativeMethods.GetACP(); // 상수 하드코딩 금지
         var findings = LintChecks.CheckProject(cfg.SrcRoot, codePage);
+        if (cfg.RibbonPath != null)
+            findings.AddRange(RibbonLint.Check(cfg.RibbonPath, RibbonLint.LoadModules(cfg.SrcRoot)));
 
         int fileCount = Directory.Exists(cfg.SrcRoot)
             ? Directory.EnumerateFiles(cfg.SrcRoot)

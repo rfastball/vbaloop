@@ -45,3 +45,9 @@ SOFTWARE.
 Release builds of `vbaloop.exe` are self-contained and bundle the .NET runtime
 (https://github.com/dotnet/runtime), licensed under the MIT License,
 Copyright (c) .NET Foundation and Contributors.
+
+## Open XML SDK
+
+`vbaloop.exe` bundles `DocumentFormat.OpenXml` and `DocumentFormat.OpenXml.Framework`
+(https://github.com/dotnet/Open-XML-SDK), licensed under the MIT License,
+Copyright (c) .NET Foundation and Contributors, to check ribbon XML.

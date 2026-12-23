@@ -16,6 +16,8 @@ is not touched (no lease needed). dist does not change the workbook, so it is no
   supplemented by toml `[dist] exclude` globs (`Test_*` etc.). Exclusion is per module only.
 - Version: toml `[dist] version` (semver). The git rev is appended automatically - **outside a git repo rev=`nogit`**
   (the tool never stamps its own rev). Written to both BUILD_* constants and CustomDocumentProperties.
+- Ribbon: with `[ribbon] file` in `vbaloop.toml` every format carries it. A callback in an excluded module is refused. A `.txt` package
+  with a ribbon needs a vbaloop/GUI updater that knows ribbons; older ones refuse it (`unknown package meta keys: Ribbon`).
 - Options: `--strip-comments` (removes comments, protects `'` inside strings), `--bootstrap <Module.Proc>` (runs worksheet
   setup after injection - modals isolated by the kill watchdog), `--skip-compile` (skips the compile check - escape hatch).
 - Compile check: runs VBE "Compile VBAProject" before publishing. The result is `payload.compile.result`
