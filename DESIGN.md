@@ -466,6 +466,8 @@ LogShim에 버전 상수를 두고 test가 옛 워크북 LogShim을 감지해 "p
 - 대상은 설치본 `%LOCALAPPDATA%\vbaloop\bin\vbaloop.exe`다. 실행 중일 수 있으므로 지우지 않고 `vbaloop.exe.old`로
   이름을 바꾼 뒤 새 exe를 복사한다(이전 `.old`가 아직 실행 중이면 `vbaloop.exe.<8hex>.old`). 복사에 실패하면 원래
   이름으로 되돌린다. `.old`는 설치 폴더에서 기동하는 다음 명령이 best-effort로 지운다. PATH 등록도 확인한다.
+- 단일 파일 exe는 어셈블리를 처음 쓸 때 자기 exe 경로에서 읽는다. 실행 중인 exe를 바꾸기 직전에 참조 어셈블리를 모두
+  올려 둔다. 그러지 않으면 교체 뒤의 버전 확인, `init --all` 실행, 종료 정리가 FileNotFoundException으로 실패할 수 있다.
 - 비교 기준은 설치본 버전이다. 실행 exe가 설치본이면 자기 버전을, 아니면 설치본에 `version --json`을 물어 쓴다.
   최신과 같거나 높으면 아무것도 하지 않는다(`--force`는 그래도 설치). `--check`는 확인만 한다. 정식 릴리스가 없으면
   (404) "갱신할 것이 없음"으로 성공한다.

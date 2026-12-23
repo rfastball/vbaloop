@@ -198,6 +198,15 @@ public class UpdateCheckTests
     }
 
     [Fact]
+    public void SelfReplace_LoadsEveryReferencedAssemblyBeforeTheExeIsReplaced()
+    {
+        SelfReplace.LoadReferencedAssemblies();
+        var loaded = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name).ToHashSet();
+        var missing = typeof(SelfReplace).Assembly.GetReferencedAssemblies().Select(n => n.Name).Where(n => !loaded.Contains(n));
+        Assert.Empty(missing);
+    }
+
+    [Fact]
     public void SelfReplace_LockedOldCopy_UsesUniqueName()
     {
         var dir = Path.Combine(Path.GetTempPath(), "vbaloop-tests", Guid.NewGuid().ToString("N"));

@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace VbaLoop.Core;
 
 /// <summary>
@@ -12,6 +14,8 @@ public static class SelfReplace
     /// <summary>newExe를 target 자리에 설치. target이 없으면 그냥 복사. 실패 시 CliError(원상 복구 후).</summary>
     public static void Replace(string newExe, string target)
     {
+        if (Environment.ProcessPath != null && PathDrift.SamePath(Environment.ProcessPath, target))
+            LoadReferencedAssemblies();
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         string? moved = null;
         if (File.Exists(target))
@@ -39,6 +43,27 @@ public static class SelfReplace
                 try { File.Move(moved, target, overwrite: true); } catch { /* 아래 에러가 상황을 말한다 */ }
             }
             throw new CliError($"Failed to copy new exe: {e.Message}", "Retry vbaloop update shortly");
+        }
+    }
+
+    /// <summary>
+    /// 이 exe가 참조하는 어셈블리를 모두 메모리에 올린다. 단일 파일 exe는 어셈블리를 처음 쓸 때 자기 exe
+    /// 경로에서 읽으므로, 그 자리를 새 exe로 바꾼 뒤에 처음 쓰면 FileNotFoundException이 난다
+    /// (실측 2026-12-23, 0.7.0 -> 0.7.1: 종료 정리의 System.Threading.Thread).
+    /// </summary>
+    internal static void LoadReferencedAssemblies()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<Assembly>();
+        queue.Enqueue(typeof(SelfReplace).Assembly);
+        while (queue.TryDequeue(out var assembly))
+        {
+            foreach (var name in assembly.GetReferencedAssemblies())
+            {
+                if (!seen.Add(name.Name!)) continue;
+                try { queue.Enqueue(Assembly.Load(name)); }
+                catch (Exception e) when (e is IOException or BadImageFormatException) { /* 배포에 없는 선택 참조 */ }
+            }
         }
     }
 
