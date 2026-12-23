@@ -7,6 +7,7 @@ namespace VbaLoop.Core;
 /// <item>통합 문서 모듈은 이름이 아니라 종류로 맞춘다(CodeName이 UI 언어에 따라 다르다).</item>
 /// <item>시트 모듈은 CodeName으로 맞추고, 패키지에 있는데 워크북에 없으면 오류다(만들 수 없다).</item>
 /// <item>패키지에 없는 표준·클래스·폼은 제거하고, 워크북에만 있는 시트 모듈은 건드리지 않는다.</item>
+/// <item>코드 없는 시트 모듈은 어느 쪽에만 있어도 무시한다 — 현장의 시트 추가·삭제가 적용을 막지 않게.</item>
 /// </list>
 /// </summary>
 public static class PackagePlan
@@ -69,6 +70,7 @@ public static class PackagePlan
                     else steps.Add(Make(StepAction.Inject));
                     break;
                 case PackageModuleKind.Document:
+                    if (comp == null && HasNoCode(split.Body)) break;
                     if (comp == null)
                         errors.Add($"{m.FileName}: sheet module {target} is not in the workbook — sheets cannot be created by a package");
                     else if (comp.Kind != VbaComponentKind.Document || comp.IsWorkbook)
@@ -93,12 +95,20 @@ public static class PackagePlan
         {
             if (targeted.Contains(c.Name) || c.Kind == null) continue;
             if (c.Kind == VbaComponentKind.Document)
-                steps.Add(new Step(c.Name, StepAction.IgnoreDocument, null, Array.Empty<string>(), Array.Empty<string>()));
+            {
+                if (!HasNoCode(SplitBody(c.Body)))
+                    steps.Add(new Step(c.Name, StepAction.IgnoreDocument, null, Array.Empty<string>(), Array.Empty<string>()));
+            }
             else
                 steps.Add(new Step(c.Name, StepAction.Remove, null, Array.Empty<string>(), Array.Empty<string>()));
         }
         return new Result(steps, errors);
     }
+
+    /// <summary>빈 줄·주석·Option 문뿐이면 코드가 없다(새 시트에 VBE가 Option Explicit을 자동 삽입한다).</summary>
+    private static bool HasNoCode(IEnumerable<string> body)
+        => body.Select(l => l.Trim()).All(t => t.Length == 0 || t.StartsWith("'")
+            || t.StartsWith("Option ", StringComparison.OrdinalIgnoreCase) || t.StartsWith("Rem ", StringComparison.OrdinalIgnoreCase));
 
     private static string Mismatch(PackageFormat.Module m, WorkbookComponent comp)
         => $"{m.FileName}: package kind {PackageFormat.KindText(m.Kind)} does not match workbook component {comp.Name} "
